@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion as Motion, AnimatePresence } from 'framer-motion'
-import { submitOnboarding } from '../lib/apiClient'
+import { checkHandleAvailability, submitOnboarding } from '../lib/apiClient'
 import { useAuth } from '../context/AuthContext.jsx'
+import slugify from '../utils/slugify'
 
 const inputBaseClass =
   'w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 placeholder:font-normal placeholder:text-slate-400'
@@ -32,8 +33,7 @@ const socialFields = [
   { id: 'linkedin', label: 'LinkedIn' },
 ]
 
-const defaultPortfolioImages = [
-]
+const defaultPortfolioImages = []
 
 const initialFormValues = (email = '') => ({
   email,
@@ -91,9 +91,25 @@ const OnboardingFlow = () => {
     }
   }, [state?.email, user?.email, user?.portfolio, user?.handle, initialAccountType])
 
+  const [handleStatus, setHandleStatus] = useState({
+    handle: baseFormValues.handle,
+    checking: false,
+    available: Boolean(baseFormValues.handle),
+    message: baseFormValues.handle
+      ? 'Using existing handle.'
+      : 'Enter a username to generate your website URL.',
+  })
   const [formValues, setFormValues] = useState(baseFormValues)
   useEffect(() => {
     setFormValues(baseFormValues)
+    setHandleStatus({
+      handle: baseFormValues.handle,
+      checking: false,
+      available: Boolean(baseFormValues.handle),
+      message: baseFormValues.handle
+        ? 'Using existing handle.'
+        : 'Enter a username to generate your website URL.',
+    })
   }, [baseFormValues])
   const [accountType, setAccountType] = useState(initialAccountType)
   const [step, setStep] = useState(0)
@@ -152,6 +168,63 @@ const OnboardingFlow = () => {
       },
     }))
   }
+
+  useEffect(() => {
+    const slug = slugify(formValues.userName || '')
+    if (slug !== formValues.handle) {
+      updateForm('handle', slug)
+    }
+  }, [formValues.userName])
+
+  useEffect(() => {
+    const slug = formValues.handle || ''
+
+    if (!slug) {
+      setHandleStatus({
+        handle: '',
+        checking: false,
+        available: false,
+        message: 'Enter a username to generate your website URL.',
+      })
+      return
+    }
+
+    let ignore = false
+    setHandleStatus({ handle: slug, checking: true, available: false, message: '' })
+
+    const timeout = setTimeout(async () => {
+      try {
+        const response = await checkHandleAvailability(
+          slug,
+          formValues.email || state?.email || user?.email,
+        )
+        if (!ignore) {
+          setHandleStatus({
+            handle: slug,
+            checking: false,
+            available: response.data.available,
+            message: response.data.available
+              ? 'This handle is available.'
+              : 'This handle is already taken. Please choose another username.',
+          })
+        }
+      } catch (error) {
+        if (!ignore) {
+          setHandleStatus({
+            handle: slug,
+            checking: false,
+            available: false,
+            message: error.message || 'Unable to verify handle availability.',
+          })
+        }
+      }
+    }, 400)
+
+    return () => {
+      ignore = true
+      clearTimeout(timeout)
+    }
+  }, [formValues.handle, formValues.email, state?.email, user?.email])
 
   const addPortfolioPhoto = (url) => {
     if (!url) return
@@ -273,6 +346,10 @@ const OnboardingFlow = () => {
     transition: { duration: 0.4, ease: 'easeOut' },
   }
 
+  const handleValid = Boolean(formValues.handle) && handleStatus.available
+  const canProceed =
+    !status.loading && (step !== 0 || (handleValid && !handleStatus.checking))
+
   return (
     <div className="min-h-screen bg-[#f5efe6] px-4 py-10 sm:px-6 lg:px-8">
       <div className="mx-auto flex max-w-5xl flex-col gap-8 rounded-[40px] bg-white px-6 py-10 shadow-xl shadow-slate-900/10 md:flex-row md:px-10 md:py-12">
@@ -361,9 +438,33 @@ const OnboardingFlow = () => {
                     <input
                       type="text"
                       value={formValues.userName}
-                      onChange={(event) => updateForm('userName', event.target.value)}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        updateForm('userName', value)
+                        const slug = slugify(value)
+                        updateForm('handle', slug)
+                      }}
                       className="w-full border-none bg-transparent text-sm font-medium text-slate-700 outline-none placeholder:text-slate-400"
                     />
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-500">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="uppercase tracking-[0.3em] text-slate-400">Website URL</span>
+                      <span className="text-slate-700">pixlfy.com/u/{formValues.handle || 'username'}</span>
+                    </div>
+                    <p
+                      className={`mt-2 text-[0.7rem] font-semibold ${
+                        handleStatus.checking
+                          ? 'text-slate-500'
+                          : handleStatus.available
+                            ? 'text-emerald-500'
+                            : 'text-rose-500'
+                      }`}
+                    >
+                      {handleStatus.checking
+                        ? 'Checking availability…'
+                        : handleStatus.message}
+                    </p>
                   </div>
                 </div>
 
@@ -432,29 +533,6 @@ const OnboardingFlow = () => {
                       className={inputBaseClass}
                     />
                   </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-slate-600">
-                    Website handle (used for your public URL)
-                  </label>
-                  <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-200">
-                    <span className="text-sm text-slate-400">
-                      {window.location.origin}/
-                    </span>
-                    <input
-                      type="text"
-                      value={formValues.handle || ''}
-                      onChange={(event) =>
-                        updateForm('handle', event.target.value.toLowerCase())
-                      }
-                      className="w-full border-none bg-transparent text-sm font-semibold text-slate-700 outline-none"
-                      placeholder="your-brand"
-                    />
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    Use lowercase letters, numbers, and dashes only.
-                  </p>
                 </div>
               </Motion.div>
             )}
@@ -774,7 +852,7 @@ const OnboardingFlow = () => {
             <Motion.button
               type="submit"
               className="flex items-center gap-2 rounded-2xl bg-indigo-500 px-8 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-300/40 transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-indigo-300"
-              disabled={status.loading}
+              disabled={!canProceed}
               whileHover={{ scale: status.loading ? 1 : 1.01 }}
               whileTap={{ scale: status.loading ? 1 : 0.99 }}
             >

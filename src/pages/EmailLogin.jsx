@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion as Motion } from 'framer-motion'
+import { GoogleLogin } from '@react-oauth/google'
 import AuthLayout from '../components/AuthLayout'
 import { authSlides } from '../data/authSlides'
-import { requestOtp } from '../lib/apiClient'
+import { requestOtp, socialLogin } from '../lib/apiClient'
+import { useAuth } from '../context/AuthContext.jsx'
+
+const hasGoogleClient = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID)
 
 const EmailLogin = () => {
   const [email, setEmail] = useState('')
@@ -13,7 +17,12 @@ const EmailLogin = () => {
     error: '',
     otp: '',
   })
+  const [socialStatus, setSocialStatus] = useState({
+    loading: false,
+    error: '',
+  })
   const navigate = useNavigate()
+  const { setUser } = useAuth()
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -148,6 +157,79 @@ const EmailLogin = () => {
             </Motion.p>
           )}
         </Motion.form>
+
+        {hasGoogleClient ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.3em] text-slate-400">
+              <span className="hidden h-px flex-1 bg-slate-200 sm:block" />
+              <span>Or continue with</span>
+              <span className="hidden h-px flex-1 bg-slate-200 sm:block" />
+            </div>
+
+            <div
+              className={`flex justify-center ${
+                socialStatus.loading ? 'pointer-events-none opacity-60' : ''
+              }`}
+            >
+              <GoogleLogin
+                onSuccess={async (credentialResponse) => {
+                  if (!credentialResponse?.credential) {
+                    setSocialStatus({ loading: false, error: 'Missing Google credential. Please try again.' })
+                    return
+                  }
+                  setSocialStatus({ loading: true, error: '' })
+                  try {
+                    const response = await socialLogin(credentialResponse.credential)
+                    setUser(response.user)
+
+                    const hasProfile = Boolean(
+                      response.user?.profession?.userName ||
+                        response.user?.individualProfile?.displayName ||
+                        response.user?.studioProfile?.studioName,
+                    )
+
+                    if (hasProfile) {
+                      navigate('/app/services', { replace: true })
+                    } else {
+                      navigate('/onboarding', {
+                        replace: true,
+                        state: {
+                          email: response.user?.email,
+                          accountType: response.user?.accountType,
+                        },
+                      })
+                    }
+                  } catch (error) {
+                    setSocialStatus({
+                      loading: false,
+                      error: error.message || 'Unable to sign in with Google. Please try again.',
+                    })
+                  }
+                }}
+                onError={() =>
+                  setSocialStatus({
+                    loading: false,
+                    error: 'Google sign-in was cancelled or failed. Please try again.',
+                  })
+                }
+              />
+            </div>
+
+            {socialStatus.loading && (
+              <p className="text-center text-xs text-slate-500">Signing you in with Google…</p>
+            )}
+
+            {socialStatus.error && (
+              <Motion.p
+                animate={{ opacity: 1, y: 0 }}
+                className="rounded-xl bg-red-100 px-3 py-2 text-sm font-medium text-red-600"
+                initial={{ opacity: 0, y: -8 }}
+              >
+                {socialStatus.error}
+              </Motion.p>
+            )}
+          </div>
+        ) : null}
       </div>
     </AuthLayout>
   )

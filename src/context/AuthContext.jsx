@@ -20,7 +20,11 @@ export const AuthProvider = ({ children }) => {
   }, [user])
 
   const setUser = (data) => {
-    setUserState(data ? { ...user, ...data } : null)
+    if (!data) {
+      setUserState(null)
+      return
+    }
+    setUserState((prev) => (prev ? { ...prev, ...data } : data))
   }
 
   const logout = () => {

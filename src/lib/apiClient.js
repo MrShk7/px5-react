@@ -47,6 +47,18 @@ export const verifyOtp = (email, otp) =>
     body: { email, otp },
   })
 
+export const socialLogin = (idToken) =>
+  request('/auth/social-login', {
+    method: 'POST',
+    body: { idToken },
+  })
+
+export const checkHandleAvailability = (handle, email) =>
+  request('/auth/check-handle', {
+    method: 'POST',
+    body: { handle, email },
+  })
+
 export const submitOnboarding = (data) =>
   request('/onboarding/profile', {
     method: 'POST',
