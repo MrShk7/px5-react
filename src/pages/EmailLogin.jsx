@@ -7,7 +7,7 @@ import { authSlides } from '../data/authSlides'
 import { requestOtp, socialLogin } from '../lib/apiClient'
 import { useAuth } from '../context/AuthContext.jsx'
 
-const hasGoogleClient = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID)
+const hasGoogleClient = false;
 
 const EmailLogin = () => {
   const [email, setEmail] = useState('')
